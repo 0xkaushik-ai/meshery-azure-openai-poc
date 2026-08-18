@@ -194,9 +194,7 @@ func TestCheckSanitizesTransportErrors(t *testing.T) {
 	client := newTestClient(t, transport, 0)
 	_, err := client.Check(context.Background())
 	assertCheckErrorKind(t, err, ErrorRequest)
-	if strings.Contains(err.Error(), testAPIKey) {
-		t.Fatal("request error leaked transport details")
-	}
+	assertErrorChainOmits(t, err, testAPIKey)
 }
 
 func TestCheckHonorsTimeout(t *testing.T) {
@@ -319,5 +317,14 @@ func assertCheckErrorKind(t *testing.T, err error, want ErrorKind) {
 	}
 	if checkError.Kind != want {
 		t.Fatalf("error kind = %s, want %s", checkError.Kind, want)
+	}
+}
+
+func assertErrorChainOmits(t *testing.T, err error, secret string) {
+	t.Helper()
+	for current := err; current != nil; current = errors.Unwrap(current) {
+		if strings.Contains(current.Error(), secret) {
+			t.Fatal("error chain leaked secret material")
+		}
 	}
 }

@@ -59,7 +59,8 @@ const (
 	ErrorMalformed     ErrorKind = "malformedResponse"
 )
 
-// CheckError intentionally excludes response bodies, headers, and credentials.
+// CheckError intentionally excludes response bodies, headers, credentials, and
+// untrusted provider or transport messages from both its text and error chain.
 type CheckError struct {
 	Kind       ErrorKind
 	StatusCode int
@@ -194,7 +195,7 @@ func (client *Client) Check(ctx context.Context) (HealthResult, error) {
 
 	response, err := client.httpClient.Do(request)
 	if err != nil {
-		return HealthResult{}, &CheckError{Kind: ErrorRequest, err: err}
+		return HealthResult{}, &CheckError{Kind: ErrorRequest, err: safeRequestCause(err)}
 	}
 	defer response.Body.Close()
 
@@ -224,8 +225,19 @@ func (client *Client) Check(ctx context.Context) (HealthResult, error) {
 	return result, nil
 }
 
-func invalidConfigError(err error) error {
-	return &CheckError{Kind: ErrorInvalidConfig, err: err}
+func invalidConfigError(_ error) error {
+	return &CheckError{Kind: ErrorInvalidConfig}
+}
+
+func safeRequestCause(err error) error {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return context.Canceled
+	case errors.Is(err, context.DeadlineExceeded):
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
 }
 
 func normalizeBaseURL(rawURL string, validateHost HostValidator) (*url.URL, error) {
